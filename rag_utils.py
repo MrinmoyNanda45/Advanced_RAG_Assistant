@@ -1,19 +1,18 @@
 import os
 import json
-
+import streamlit as st
 from dotenv import load_dotenv
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from langchain_community.vectorstores import Chroma
-
 from langchain_community.document_loaders import (
     PyPDFLoader,
     CSVLoader,
     TextLoader
 )
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain.text_splitter import RecursiveCharacterTextSplitter
 
 from langchain_core.prompts import ChatPromptTemplate
 
@@ -37,9 +36,11 @@ os.makedirs(VECTOR_DB_PATH, exist_ok=True)
 os.makedirs(HISTORY_DIR, exist_ok=True)
 
 
-embeddings = HuggingFaceEmbeddings(
-    model_name="BAAI/bge-small-en-v1.5"
-)
+@st.cache_resource
+def get_embeddings():
+    return HuggingFaceEmbeddings(
+        model_name="sentence-transformers/all-MiniLM-L6-v2"
+    )
 
 
 def process_files(files,
@@ -83,6 +84,8 @@ def process_files(files,
 
     chunks = splitter.split_documents(docs)
 
+    embeddings = get_embeddings()
+
     Chroma.from_documents(
         documents=chunks,
         embedding=embeddings,
@@ -94,9 +97,16 @@ def process_files(files,
 
 def ask_question(query, top_k=5):
 
+    if not os.path.exists(VECTOR_DB_PATH):
+        return (
+            "Please upload and process documents first.",
+            [],
+            0
+        )
+
     vectordb = Chroma(
         persist_directory=VECTOR_DB_PATH,
-        embedding_function=embeddings
+        embedding_function=get_embeddings()
     )
 
     retriever = vectordb.as_retriever(
@@ -105,7 +115,6 @@ def ask_question(query, top_k=5):
 
     llm = ChatGoogleGenerativeAI(
         model="gemini-2.5-flash",
-        google_api_key=os.getenv("GOOGLE_API_KEY"),
         temperature=0
     )
 
@@ -191,7 +200,10 @@ def log_conversation(
             encoding="utf-8"
         ) as f:
 
-            history = json.load(f)
+            try:
+                history = json.load(f)
+            except:
+                history = []
 
     history.append(entry)
 
